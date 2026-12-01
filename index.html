@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="휴머노이드 부품을 장착하고 연결부를 확인하는 NIVIS 조립실">
+  <title>NIVIS 로봇 조립실</title>
+  <link rel="stylesheet" href="src/style.css">
+  <script defer src="assets/parts/humanoid/head/model.js"></script>
+  <script defer src="assets/parts/humanoid/torso/model.js"></script>
+  <script defer src="assets/parts/humanoid/arm/model.js"></script>
+  <script defer src="assets/parts/humanoid/leg/model.js"></script>
+  <script defer src="src/catalog.js"></script>
+  <script defer src="src/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#assembly">조립 화면으로 이동</a>
+  <header class="masthead"><span class="brand">NIVIS</span><span>로봇 조립실</span></header>
+  <main id="assembly" class="workbench">
+    <aside class="controls" aria-label="부품 조립">
+      <h1>로봇 조립</h1>
+      <label for="robot-type">로봇 종류</label>
+      <select id="robot-type"></select>
+      <section aria-labelledby="parts-title">
+        <div class="section-title"><h2 id="parts-title">장착 부품</h2><output id="count" aria-live="polite"></output></div>
+        <div id="parts"></div>
+      </section>
+      <button id="restore" type="button">기본 조립으로 복원</button>
+    </aside>
+    <section class="viewport" aria-labelledby="viewport-title">
+      <div class="view-header">
+        <h2 id="viewport-title">3D 조립 뷰</h2>
+        <div class="view-actions">
+          <select id="preview-part" aria-label="미리보기 대상"></select>
+          <button id="reset" type="button">시점 초기화</button>
+        </div>
+      </div>
+      <canvas id="robot" tabindex="0" aria-label="3D 로봇. 드래그 또는 방향키로 회전"></canvas>
+      <p id="view-status" role="status" hidden></p>
+      <div class="view-footer">드래그 또는 방향키로 회전</div>
+    </section>
+  </main>
+</body>
+</html>

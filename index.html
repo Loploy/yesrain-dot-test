@@ -3,47 +3,50 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="휴머노이드 부품을 장착하고 연결부를 확인하는 NIVIS 조립실">
-  <title>NIVIS 로봇 조립실</title>
+  <meta name="description" content="로봇 부품을 골라 조립하는 YesRain 작업실">
+  <title>YesRain 로봇 조립실</title>
   <link rel="stylesheet" href="src/style.css">
   <script defer src="assets/parts/humanoid/head/model.js"></script>
   <script defer src="assets/parts/humanoid/torso/model.js"></script>
   <script defer src="assets/parts/humanoid/arm/model.js"></script>
   <script defer src="assets/parts/humanoid/leg/model.js"></script>
+  <script defer src="assets/parts/wheel/model.js"></script>
+  <script defer src="assets/parts/robot-arm/model.js"></script>
   <script defer src="src/catalog.js"></script>
   <script defer src="src/app.js"></script>
 </head>
 <body>
   <a class="skip" href="#assembly">조립 화면으로 이동</a>
-  <header class="masthead"><span class="brand">NIVIS</span><span>로봇 조립실</span></header>
+  <header class="masthead"><span class="brand">YESRAIN</span><span>로봇 조립실</span></header>
   <main id="assembly" class="workbench">
-    <aside class="controls" aria-label="부품 조립">
-      <h1>로봇 조립</h1>
-      <label for="robot-type">로봇 종류</label>
-      <select id="robot-type"></select>
-      <section aria-labelledby="parts-title">
-        <div class="section-title"><h2 id="parts-title">장착 부품</h2><output id="count" aria-live="polite"></output></div>
-        <div id="parts"></div>
-      </section>
-      <section id="pose" aria-labelledby="pose-title" hidden>
-        <h2 id="pose-title">어깨 각도</h2>
-        <div id="joint-controls"></div>
-        <button id="reset-pose" type="button">자세 초기화</button>
-      </section>
+    <aside class="controls" aria-labelledby="inventory-title">
+      <h1 id="inventory-title">부품 인벤토리</h1>
+      <p class="hint">부품을 고르고 장착할 슬롯을 선택해.</p>
+      <div id="parts" class="inventory"></div>
       <button id="restore" type="button">기본 조립으로 복원</button>
     </aside>
-    <section class="viewport" aria-labelledby="viewport-title">
-      <div class="view-header">
-        <h2 id="viewport-title">3D 조립 뷰</h2>
-        <div class="view-actions">
-          <select id="preview-part" aria-label="미리보기 대상"></select>
-          <button id="reset" type="button">시점 초기화</button>
+    <div class="assembly-column">
+      <section class="viewport" aria-labelledby="viewport-title">
+        <div class="view-header">
+          <div><h2 id="viewport-title">3D 조립 뷰</h2><output id="count" aria-live="polite"></output></div>
+          <div class="view-actions">
+            <button id="preview" type="button" disabled>부품 단독 보기</button>
+            <button id="reset" type="button">시점 초기화</button>
+          </div>
         </div>
-      </div>
-      <canvas id="robot" tabindex="0" aria-label="3D 로봇. 드래그 또는 방향키로 회전"></canvas>
-      <p id="view-status" role="status" hidden></p>
-      <div class="view-footer">드래그 또는 방향키로 회전</div>
-    </section>
+        <canvas id="robot" tabindex="0" aria-label="3D 로봇. 드래그 또는 방향키로 회전"></canvas>
+        <p id="view-status" role="status" hidden></p>
+        <div class="view-footer">드래그 또는 방향키로 회전</div>
+      </section>
+      <section class="controls slots-panel" aria-labelledby="slots-title">
+        <div class="section-title"><h2 id="slots-title">장착 슬롯</h2><output id="selection" aria-live="polite"></output></div>
+        <div id="slots" class="slot-grid"></div>
+        <div id="pose" hidden>
+          <div class="section-title"><h2>어깨 각도</h2><button id="reset-pose" type="button">자세 초기화</button></div>
+          <div id="joint-controls"></div>
+        </div>
+      </section>
+    </div>
   </main>
 </body>
 </html>

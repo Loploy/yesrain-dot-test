@@ -1,13 +1,18 @@
-const typeMenu = document.querySelector("#robot-type");
-const partList = document.querySelector("#parts");
-const previewMenu = document.querySelector("#preview-part");
+const canvas = document.querySelector("#robot");
+const status = document.querySelector("#view-status");
+const slots = document.querySelector("#slots");
+const count = document.querySelector("#count");
+const selection = document.querySelector("#selection");
+const previewButton = document.querySelector("#preview");
 const posePanel = document.querySelector("#pose");
 const jointControls = document.querySelector("#joint-controls");
 const resetPose = document.querySelector("#reset-pose");
-const pose = new Map();
-const count = document.querySelector("#count");
-const canvas = document.querySelector("#robot");
-const status = document.querySelector("#view-status");
+const byId = new Map(parts.map(part => [part.id, part]));
+const cards = new Map();
+const angles = new Map();
+let equipped;
+let selected;
+let preview = false;
 const gl = canvas.getContext("webgl", { alpha: true, antialias: false });
 const initialView = [0.62, 0.34];
 // 면 순서는 모델 파일의 +X, -X, +Y, -Y, +Z, -Z와 일치함.
@@ -17,8 +22,6 @@ const corners = [
   [[0,0,1],[1,0,1],[1,1,1],[0,1,1]], [[0,0,0],[0,1,0],[1,1,0],[1,0,0]],
 ];
 const light = [0.85, 0.72, 1, 0.83, 1.08, 0.63];
-let robot = robotTypes[0];
-let enabled = new Set();
 let [yaw, pitch] = initialView;
 let drag;
 let renderer;
@@ -100,33 +103,25 @@ function mount(vertices, model, slot, scale = [1, 1, 1], angle = 0) {
   }
 }
 
-// 선택된 부품만 모델을 불러와 각각의 장착 슬롯에 배치함.
+// 장착 슬롯의 방향을 적용하고 각 부품의 원래 모습도 같은 렌더러로 확인함.
 function assemble() {
-  const base = robot.parts.find(part => part.id === robot.base);
-  const origin = base.slots[0].at;
   const vertices = [];
-  let mounted = 0;
-  for (const part of robot.parts) {
-    if (!enabled.has(part.id)) continue;
-    for (const slot of part.slots) {
-      const at = slot.at.map((value, axis) => value - origin[axis]);
-      const angle = pose.get(slot.joint?.id) ?? 0;
-      mount(vertices, globalThis.partModels[part.model], { ...slot, at }, part.scale, angle);
-      mounted += 1;
-    }
-  }
-  count.value = `${mounted}개 장착`;
-  const preview = robot.parts.find(part => part.id === previewMenu.value);
-  posePanel.hidden = Boolean(preview) || !jointControls.children.length;
-  viewFocus = robot.focus;
-  viewSpan = robot.span;
-  if (preview) {
-    const model = globalThis.partModels[preview.model];
-    vertices.length = 0;
+  viewFocus = assembly.focus;
+  viewSpan = assembly.span;
+  if (preview && selected) {
+    const model = globalThis.partModels[selected.id];
     mount(vertices, model, { at: model.anchor, yaw: 0 });
     viewFocus = model.size.map(length => length / 2);
-    // 대각선 길이 기준으로 크기를 잡아 어느 각도에서나 부품 전체가 들어오게 함.
     viewSpan = Math.hypot(...model.size) * 1.35;
+  } else {
+    for (const slot of assembly.slots) {
+      const part = byId.get(equipped.get(slot.id));
+      if (!part) continue;
+      const placement = { yaw: 0, at: slot.at, ...slot.mounts?.[part.id] };
+      // 뒤집어 매단 부품의 월드 회전 방향을 일반 팔과 일치시킴.
+      const angle = (angles.get(slot.id) ?? 0) * (placement.yaw === Math.PI ? -1 : 1);
+      mount(vertices, globalThis.partModels[part.id], placement, part.scale, (placement.pitch ?? 0) + angle);
+    }
   }
   vertexCount = vertices.length / 6;
   if (renderer) gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
@@ -161,64 +156,157 @@ function scheduleDraw() {
   if (!frame) frame = requestAnimationFrame(draw);
 }
 
-// 카탈로그가 정의한 항목과 슬롯을 표시하고 기본 조립을 장착함.
-function selectRobot() {
-  robot = robotTypes.find(type => type.id === typeMenu.value);
-  enabled = new Set(robot.parts.map(part => part.id));
-  previewMenu.replaceChildren(new Option("전체 조립", ""));
-  for (const part of robot.parts) previewMenu.add(new Option(part.label, part.id));
-  previewMenu.value = "";
-  partList.replaceChildren();
-  jointControls.replaceChildren();
-  pose.clear();
-  for (const part of robot.parts) {
-    const row = document.createElement("label");
-    row.className = "part";
+// 등록된 부품은 몸통이 제공하는 슬롯 규격과 일치할 때 장착 가능함.
+function compatible(part, slot) {
+  return part.fits === slot.fits && (slot.id === "body" || equipped.has("body"));
+}
+
+// 카드의 호환 상태와 현재 장착 수량을 갱신함.
+function updateInventory() {
+  for (const part of parts) {
+    const card = cards.get(part.id);
+    const available = assembly.slots.some(slot => compatible(part, slot));
+    const amount = [...equipped.values()].filter(id => id === part.id).length;
+    card.button.setAttribute("aria-disabled", String(!available));
+    card.button.setAttribute("aria-pressed", String(selected?.id === part.id));
+    card.detail.textContent = available ? (amount ? amount + "개 장착" : "장착 가능") : "호환 슬롯 없음";
+  }
+  selection.value = selected ? selected.label + " 선택됨" : "선택한 부품 없음";
+  count.value = equipped.size + "개 장착";
+  previewButton.disabled = !selected;
+  previewButton.textContent = preview ? "전체 조립 보기" : "부품 단독 보기";
+}
+
+// 몸통을 떼면 몸통에 달린 부품도 함께 해제됨.
+function detach(slot) {
+  if (slot.id === "body") {
+    equipped.clear();
+    angles.clear();
+    if (selected?.fits !== "body") selected = null;
+  } else {
+    equipped.delete(slot.id);
+    angles.delete(slot.id);
+  }
+  preview = false;
+  refresh();
+}
+
+// 선택된 부품을 슬롯 하나에 장착하거나 교체하고 해당 관절을 0도로 돌림.
+function attach(slot) {
+  if (!selected || !compatible(selected, slot) || equipped.get(slot.id) === selected.id) return;
+  equipped.set(slot.id, selected.id);
+  angles.delete(slot.id);
+  preview = false;
+  refresh();
+}
+
+// 슬롯의 장착 부품과 선택 부품에 가능한 행동을 표시함.
+function renderSlots() {
+  slots.replaceChildren();
+  for (const slot of assembly.slots) {
+    const mounted = byId.get(equipped.get(slot.id));
+    const canAttach = selected && compatible(selected, slot) && mounted?.id !== selected.id;
+    const row = document.createElement("div");
+    row.className = "slot";
+    row.classList.toggle("can-attach", Boolean(canAttach));
     const title = document.createElement("strong");
-    title.textContent = part.label;
-    const slots = document.createElement("span");
-    slots.className = "slots";
-    slots.textContent = part.slots.map(slot => slot.label).join(" · ");
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.checked = true;
-    input.addEventListener("change", () => {
-      if (input.checked) enabled.add(part.id);
-      else enabled.delete(part.id);
+    title.textContent = slot.label;
+    const current = document.createElement("span");
+    current.className = "hint";
+    current.textContent = mounted?.label ?? (slot.id === "body" || equipped.has("body") ? "비어 있음" : "몸통 필요");
+    const actions = document.createElement("div");
+    actions.className = "slot-actions";
+    if (canAttach) {
+      const mountButton = document.createElement("button");
+      mountButton.type = "button";
+      mountButton.textContent = mounted ? "교체" : "장착";
+      mountButton.setAttribute("aria-label", slot.label + "에 " + selected.label + " " + mountButton.textContent);
+      mountButton.addEventListener("click", () => attach(slot));
+      actions.append(mountButton);
+    }
+    if (mounted) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "해제";
+      remove.setAttribute("aria-label", slot.label + " 해제" + (slot.id === "body" ? " 및 전체 부품 분리" : ""));
+      remove.addEventListener("click", () => detach(slot));
+      actions.append(remove);
+    }
+    row.append(title, current, actions);
+    slots.append(row);
+  }
+}
+
+// 현재 어깨에 장착된 부품마다 관절 입력을 제공함.
+function renderJoints() {
+  jointControls.replaceChildren();
+  for (const slot of assembly.slots) {
+    if (!slot.joint || !equipped.has(slot.id)) continue;
+    const { min, max } = slot.joint;
+    const row = document.createElement("label");
+    row.className = "joint";
+    const title = document.createElement("span");
+    title.textContent = slot.label;
+    const angle = document.createElement("output");
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = min;
+    slider.max = max;
+    slider.value = String(angles.get(slot.id) ?? 0);
+    angle.value = slider.value + "°";
+    slider.setAttribute("aria-label", slot.label + " 각도");
+    slider.addEventListener("input", () => {
+      angles.set(slot.id, Number(slider.value));
+      angle.value = slider.value + "°";
       assemble();
     });
-    for (const slot of part.slots) {
-      if (slot.joint) addJointControl(slot, input);
-    }
-    row.append(title, slots, input);
-    partList.append(row);
+    row.append(title, angle, slider);
+    jointControls.append(row);
   }
+  posePanel.hidden = preview || !jointControls.children.length;
+}
+
+// 선택, 슬롯 및 렌더를 같은 조립 상태에 맞춤.
+function refresh() {
+  updateInventory();
+  renderSlots();
+  renderJoints();
   assemble();
 }
 
-// 장착 슬롯의 범위 안에서 관절을 조절하고, 부품을 떼면 슬라이더를 비활성화함.
-function addJointControl(slot, partToggle) {
-  const { id, min, max } = slot.joint;
-  const row = document.createElement("label");
-  row.className = "joint";
-  const title = document.createElement("span");
-  title.textContent = slot.label;
-  const angle = document.createElement("output");
-  angle.value = "0°";
-  const slider = document.createElement("input");
-  slider.type = "range";
-  slider.min = min;
-  slider.max = max;
-  slider.value = "0";
-  slider.setAttribute("aria-label", slot.label + " 각도");
-  slider.addEventListener("input", () => {
-    pose.set(id, Number(slider.value));
-    angle.value = slider.value + "°";
-    assemble();
-  });
-  partToggle.addEventListener("change", () => { slider.disabled = !partToggle.checked; });
-  row.append(title, angle, slider);
-  jointControls.append(row);
+// 인벤토리 카드는 한 번 만들고 선택해도 포커스를 유지함.
+function createInventory() {
+  for (const part of parts) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "part-card";
+    const model = document.createElement("span");
+    model.className = "part-thumbnail";
+    model.setAttribute("aria-hidden", "true");
+    const path = ["wheel", "robot-arm"].includes(part.id) ? part.id : "humanoid/" + part.id;
+    model.style.backgroundImage = 'url("assets/parts/' + path + '/turntable.png")';
+    const name = document.createElement("strong");
+    name.textContent = part.label;
+    const detail = document.createElement("span");
+    detail.className = "hint";
+    button.append(model, name, detail);
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-disabled") === "true") return;
+      selected = part;
+      refresh();
+    });
+    cards.set(part.id, { button, detail });
+    document.querySelector("#parts").append(button);
+  }
+}
+
+// 기본 조립을 복원하고 새 부품을 고를 수 있게 함.
+function restore() {
+  equipped = new Map(assembly.slots.map(slot => [slot.id, slot.initial]));
+  angles.clear();
+  selected = null;
+  preview = false;
+  refresh();
 }
 
 // 정면 위아래까지 확인할 수 있도록 피치를 제한함.
@@ -228,7 +316,7 @@ function rotate(dx, dy) {
   scheduleDraw();
 }
 
-for (const type of robotTypes) typeMenu.add(new Option(type.label, type.id));
+createInventory();
 try {
   renderer = initGL();
 } catch (error) {
@@ -236,18 +324,16 @@ try {
   status.hidden = false;
   status.textContent = "이 브라우저에서 WebGL 조립 뷰를 열 수 없습니다.";
 }
-typeMenu.addEventListener("change", selectRobot);
-previewMenu.addEventListener("change", assemble);
+previewButton.addEventListener("click", () => {
+  preview = !preview;
+  refresh();
+});
 resetPose.addEventListener("click", () => {
-  pose.clear();
-  for (const row of jointControls.children) {
-    const [, angle, slider] = row.children;
-    slider.value = "0";
-    angle.value = "0°";
-  }
+  angles.clear();
+  renderJoints();
   assemble();
 });
-document.querySelector("#restore").addEventListener("click", selectRobot);
+document.querySelector("#restore").addEventListener("click", restore);
 document.querySelector("#reset").addEventListener("click", () => {
   [yaw,pitch] = initialView;
   scheduleDraw();
@@ -271,4 +357,4 @@ canvas.addEventListener("keydown", event => {
   rotate(...delta);
 });
 new ResizeObserver(scheduleDraw).observe(canvas);
-selectRobot();
+restore();

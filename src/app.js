@@ -1,6 +1,10 @@
 const typeMenu = document.querySelector("#robot-type");
 const partList = document.querySelector("#parts");
 const previewMenu = document.querySelector("#preview-part");
+const posePanel = document.querySelector("#pose");
+const jointControls = document.querySelector("#joint-controls");
+const resetPose = document.querySelector("#reset-pose");
+const pose = new Map();
 const count = document.querySelector("#count");
 const canvas = document.querySelector("#robot");
 const status = document.querySelector("#view-status");
@@ -70,11 +74,14 @@ function initGL() {
 }
 
 // 모델 자체의 연결점이 슬롯 원점과 일치하도록 회전 후 이동함.
-function mount(vertices, model, slot) {
+function mount(vertices, model, slot, scale = [1, 1, 1], angle = 0) {
   const [ax, ay, az] = model.anchor;
   const [tx, ty, tz] = slot.at;
   const cos = Math.cos(slot.yaw);
   const sin = Math.sin(slot.yaw);
+  const bend = angle * Math.PI / 180;
+  const bendCos = Math.cos(bend);
+  const bendSin = Math.sin(bend);
   for (const [x,y,z,face,color] of model.faces) {
     const factor = light[face] / 255;
     const r = Math.min(1, (color >> 16) * factor);
@@ -82,9 +89,13 @@ function mount(vertices, model, slot) {
     const b = Math.min(1, (color & 255) * factor);
     for (const index of [0,1,2,0,2,3]) {
       const [dx,dy,dz] = corners[face][index];
-      const px = x + dx - ax;
-      const py = y + dy - ay;
-      vertices.push(tx + px*cos - py*sin, ty + px*sin + py*cos, tz + z + dz - az, r,g,b);
+      const px = (x + dx - ax) * scale[0];
+      const py = (y + dy - ay) * scale[1];
+      const pz = (z + dz - az) * scale[2];
+      // 부품 연결점을 원점으로 두고 로컬 X축을 기준으로 앞뒤 회전함.
+      const bentY = py*bendCos - pz*bendSin;
+      const bentZ = py*bendSin + pz*bendCos;
+      vertices.push(tx + px*cos - bentY*sin, ty + px*sin + bentY*cos, tz + bentZ, r,g,b);
     }
   }
 }
@@ -99,12 +110,14 @@ function assemble() {
     if (!enabled.has(part.id)) continue;
     for (const slot of part.slots) {
       const at = slot.at.map((value, axis) => value - origin[axis]);
-      mount(vertices, globalThis.partModels[part.model], { ...slot, at });
+      const angle = pose.get(slot.joint?.id) ?? 0;
+      mount(vertices, globalThis.partModels[part.model], { ...slot, at }, part.scale, angle);
       mounted += 1;
     }
   }
   count.value = `${mounted}개 장착`;
   const preview = robot.parts.find(part => part.id === previewMenu.value);
+  posePanel.hidden = Boolean(preview) || !jointControls.children.length;
   viewFocus = robot.focus;
   viewSpan = robot.span;
   if (preview) {
@@ -156,6 +169,8 @@ function selectRobot() {
   for (const part of robot.parts) previewMenu.add(new Option(part.label, part.id));
   previewMenu.value = "";
   partList.replaceChildren();
+  jointControls.replaceChildren();
+  pose.clear();
   for (const part of robot.parts) {
     const row = document.createElement("label");
     row.className = "part";
@@ -172,10 +187,38 @@ function selectRobot() {
       else enabled.delete(part.id);
       assemble();
     });
+    for (const slot of part.slots) {
+      if (slot.joint) addJointControl(slot, input);
+    }
     row.append(title, slots, input);
     partList.append(row);
   }
   assemble();
+}
+
+// 장착 슬롯의 범위 안에서 관절을 조절하고, 부품을 떼면 슬라이더를 비활성화함.
+function addJointControl(slot, partToggle) {
+  const { id, min, max } = slot.joint;
+  const row = document.createElement("label");
+  row.className = "joint";
+  const title = document.createElement("span");
+  title.textContent = slot.label;
+  const angle = document.createElement("output");
+  angle.value = "0°";
+  const slider = document.createElement("input");
+  slider.type = "range";
+  slider.min = min;
+  slider.max = max;
+  slider.value = "0";
+  slider.setAttribute("aria-label", slot.label + " 각도");
+  slider.addEventListener("input", () => {
+    pose.set(id, Number(slider.value));
+    angle.value = slider.value + "°";
+    assemble();
+  });
+  partToggle.addEventListener("change", () => { slider.disabled = !partToggle.checked; });
+  row.append(title, angle, slider);
+  jointControls.append(row);
 }
 
 // 정면 위아래까지 확인할 수 있도록 피치를 제한함.
@@ -195,6 +238,15 @@ try {
 }
 typeMenu.addEventListener("change", selectRobot);
 previewMenu.addEventListener("change", assemble);
+resetPose.addEventListener("click", () => {
+  pose.clear();
+  for (const row of jointControls.children) {
+    const [, angle, slider] = row.children;
+    slider.value = "0";
+    angle.value = "0°";
+  }
+  assemble();
+});
 document.querySelector("#restore").addEventListener("click", selectRobot);
 document.querySelector("#reset").addEventListener("click", () => {
   [yaw,pitch] = initialView;

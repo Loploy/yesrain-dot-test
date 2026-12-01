@@ -10,7 +10,7 @@ const resetPose = document.querySelector("#reset-pose");
 const byId = new Map(parts.map(part => [part.id, part]));
 const cards = new Map();
 const angles = new Map();
-let equipped;
+const equipped = new Map(assembly.slots.map(slot => [slot.id, slot.initial]));
 let selected;
 let preview = false;
 const gl = canvas.getContext("webgl", { alpha: true, antialias: false });
@@ -300,9 +300,9 @@ function createInventory() {
   }
 }
 
-// 기본 조립을 복원하고 새 부품을 고를 수 있게 함.
-function restore() {
-  equipped = new Map(assembly.slots.map(slot => [slot.id, slot.initial]));
+// 장착 부품과 선택 상태를 비워 새 조립을 시작함.
+function resetAssembly() {
+  equipped.clear();
   angles.clear();
   selected = null;
   preview = false;
@@ -333,7 +333,7 @@ resetPose.addEventListener("click", () => {
   renderJoints();
   assemble();
 });
-document.querySelector("#restore").addEventListener("click", restore);
+document.querySelector("#reset-assembly").addEventListener("click", resetAssembly);
 document.querySelector("#reset").addEventListener("click", () => {
   [yaw,pitch] = initialView;
   scheduleDraw();
@@ -357,4 +357,4 @@ canvas.addEventListener("keydown", event => {
   rotate(...delta);
 });
 new ResizeObserver(scheduleDraw).observe(canvas);
-restore();
+refresh();
